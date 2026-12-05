@@ -1,0 +1,470 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  GUEST
+  HOST
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum HostVerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum PropertyStatus {
+  APPROVED
+  PENDING
+  REJECTED
+  SUSPENDED
+  INACTIVE
+}
+
+enum CancellationPolicy {
+  FLEXIBLE
+  MODERATE
+  STRICT
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+enum NotificationType {
+  BOOKING_CONFIRMED
+  BOOKING_REQUEST
+  BOOKING_REJECTED
+  BOOKING_CANCELLED
+  NEW_MESSAGE
+  REVIEW_RECEIVED
+  PROPERTY_APPROVED
+  PROPERTY_REJECTED
+}
+
+enum CouponDiscountType {
+  PERCENT
+  FLAT
+}
+
+model User {
+  id            String     @id @default(cuid())
+  name          String
+  email         String     @unique
+  emailVerified DateTime?
+  passwordHash  String?
+  phone         String?
+  avatar        String?
+  role          UserRole   @default(GUEST)
+  status        UserStatus @default(ACTIVE)
+  address       String?
+  about         String?
+  rewardPoints  Int        @default(0)
+  referralCode  String?    @unique
+  joinedAt      DateTime   @default(now())
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  // Relations
+  accounts               Account[]
+  sessions               Session[]
+  hostProfile            HostProfile?
+  properties             Property[]
+  guestBookings          Booking[]                 @relation("GuestBookings")
+  hostBookings           Booking[]                 @relation("HostBookings")
+  reviews                Review[]
+  wishlists              Wishlist[]
+  notifications          Notification[]
+  conversationMembers    ConversationParticipant[]
+  sentMessages           Message[]                 @relation("SentMessages")
+  receivedMessages       Message[]                 @relation("ReceivedMessages")
+  recentlyViewed         RecentlyViewed[]
+
+  @@index([role, status])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model HostProfile {
+  id                 String                 @id @default(cuid())
+  userId             String                 @unique
+  isSuperhost        Boolean                @default(false)
+  verificationStatus HostVerificationStatus @default(PENDING)
+  hostingSince       String?
+  responseRate       Int                    @default(98)
+  responseTime       String                 @default("Within 1 hour")
+  bio                String?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Destination {
+  id            String   @id @default(cuid())
+  name          String   @unique
+  state         String
+  country       String
+  tagline       String
+  image         String
+  startingPrice Int
+  mapX          Float
+  mapY          Float
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Property {
+  id                 String             @id @default(cuid())
+  hostId             String
+  title              String
+  shortDescription   String
+  description        String             @db.Text
+  category           String
+  propertyType       String
+  structure          String
+  collections        String[]           @default([])
+  country            String
+  state              String
+  city               String
+  address            String
+  postalCode         String
+  lat                Float              @default(0)
+  lng                Float              @default(0)
+  mapX               Float              @default(50)
+  mapY               Float              @default(50)
+  coverImage         String
+  pricePerNight      Int
+  weekendPrice       Int
+  seasonalMultiplier Float?
+  cleaningFee        Int                @default(0)
+  maxGuests          Int
+  bedrooms           Int
+  beds               Int
+  bathrooms          Int
+  minStay            Int                @default(1)
+  maxStay            Int                @default(30)
+  instantBook        Boolean            @default(false)
+  cancellationPolicy CancellationPolicy @default(MODERATE)
+  houseRules         String[]           @default([])
+  checkInTime        String             @default("2:00 PM")
+  checkOutTime       String             @default("11:00 AM")
+  rating             Float              @default(0)
+  reviewCount        Int                @default(0)
+  isFeatured         Boolean            @default(false)
+  status             PropertyStatus     @default(PENDING)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  // Relations
+  host           User              @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  images         PropertyImage[]
+  amenities      PropertyAmenity[]
+  blockedDates   BlockedDate[]
+  bookings       Booking[]
+  reviews        Review[]
+  wishlistItems  WishlistItem[]
+  conversations  Conversation[]
+  recentlyViewed RecentlyViewed[]
+
+  @@index([status, city])
+  @@index([category, propertyType])
+  @@index([hostId])
+}
+
+model PropertyImage {
+  id         String   @id @default(cuid())
+  propertyId String
+  url        String
+  publicId   String?
+  isCover    Boolean  @default(false)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId])
+}
+
+model Amenity {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  groupName String
+  createdAt DateTime @default(now())
+
+  properties PropertyAmenity[]
+}
+
+model PropertyAmenity {
+  propertyId String
+  amenityId  String
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  amenity  Amenity  @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+
+  @@id([propertyId, amenityId])
+}
+
+model BlockedDate {
+  id         String   @id @default(cuid())
+  propertyId String
+  date       DateTime @db.Date
+  reason     String?
+  createdAt  DateTime @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([propertyId, date])
+  @@index([propertyId, date])
+}
+
+model Booking {
+  id                 String        @id @default(cuid())
+  bookingCode        String        @unique
+  propertyId         String
+  guestId            String
+  hostId             String
+  checkIn            DateTime      @db.Date
+  checkOut           DateTime      @db.Date
+  nights             Int
+  adults             Int           @default(1)
+  children           Int           @default(0)
+  infants            Int           @default(0)
+  pets               Int           @default(0)
+  baseNightlyTotal   Int
+  weekendSurcharge   Int           @default(0)
+  seasonalAdjustment Int           @default(0)
+  subtotal           Int
+  cleaningFee        Int           @default(0)
+  serviceFee         Int           @default(0)
+  taxes              Int           @default(0)
+  discount           Int           @default(0)
+  totalAmount        Int
+  couponCode         String?
+  status             BookingStatus @default(PENDING)
+  pendingExpiresAt   DateTime?
+  specialRequests    String?
+  cancelledAt        DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  guest    User     @relation("GuestBookings", fields: [guestId], references: [id], onDelete: Cascade)
+  host     User     @relation("HostBookings", fields: [hostId], references: [id], onDelete: Cascade)
+  reviews  Review[]
+
+  @@index([propertyId, status, checkIn, checkOut])
+  @@index([guestId, status])
+  @@index([hostId, status])
+}
+
+model Review {
+  id              String    @id @default(cuid())
+  propertyId      String
+  bookingId       String?
+  guestId         String
+  overallRating   Float
+  cleanliness     Float
+  location        Float
+  communication   Float
+  value           Float
+  comment         String    @db.Text
+  hostResponse    String?   @db.Text
+  hostRespondedAt DateTime?
+  reported        Boolean   @default(false)
+  reportReason    String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  booking  Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  guest    User     @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, guestId])
+  @@index([propertyId])
+  @@index([reported])
+}
+
+model Wishlist {
+  id        String         @id @default(cuid())
+  userId    String         @unique
+  name      String         @default("Saved Stays")
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  user  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items WishlistItem[]
+}
+
+model WishlistItem {
+  id         String   @id @default(cuid())
+  wishlistId String
+  propertyId String
+  addedAt    DateTime @default(now())
+
+  wishlist Wishlist @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([wishlistId, propertyId])
+}
+
+model RecentlyViewed {
+  id         String   @id @default(cuid())
+  userId     String
+  propertyId String
+  viewedAt   DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, propertyId])
+  @@index([userId, viewedAt])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  read      Boolean          @default(false)
+  link      String?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read, createdAt])
+}
+
+model Conversation {
+  id            String                    @id @default(cuid())
+  propertyId    String?
+  lastMessageAt DateTime                  @default(now())
+  createdAt     DateTime                  @default(now())
+
+  property     Property?                 @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  participants ConversationParticipant[]
+  messages     Message[]
+}
+
+model ConversationParticipant {
+  conversationId String
+  userId         String
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  senderId       String
+  receiverId     String
+  text           String   @db.Text
+  read           Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver     User         @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model Coupon {
+  id           String             @id @default(cuid())
+  code         String             @unique
+  description  String
+  discountType CouponDiscountType
+  value        Int
+  minSpend     Int                @default(0)
+  maxDiscount  Int?
+  active       Boolean            @default(true)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+}
+
+model PlatformSettings {
+  id                        String   @id @default("default")
+  platformName              String   @default("StayScape")
+  serviceFeePercent         Int      @default(10)
+  taxPercent                Int      @default(12)
+  pendingExpiryHours        Int      @default(24)
+  instantBookDefault        Boolean  @default(true)
+  maintenanceMode           Boolean  @default(false)
+  allowNewHostRegistrations Boolean  @default(true)
+  updatedAt                 DateTime @updatedAt
+}
+
+model SupportTicket {
+  id         String   @id @default(cuid())
+  ticketCode String   @unique
+  userId     String?
+  name       String
+  email      String
+  category   String
+  bookingId  String?
+  message    String   @db.Text
+  status     String   @default("OPEN")
+  createdAt  DateTime @default(now())
+
+  @@index([email, createdAt])
+}
+
+model NewsletterSubscriber {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  subscribedAt DateTime @default(now())
+}
